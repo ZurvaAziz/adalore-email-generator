@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Adalore One-Pager Generator</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 40px;
+            background: #f9fafb;
+            color: #111;
+        }
+
+        h1 {
+            color: #2563eb;
+        }
+
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+
+        .step {
+            margin-bottom: 30px;
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        input[type="file"] {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            border: 2px dashed #e5e7eb;
+            border-radius: 8px;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        button:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+
+        .mapping-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .mapping-row:last-child {
+            border-bottom: none;
+        }
+
+        select {
+            padding: 8px;
+            border-radius: 4px;
+            border: 1px solid #d1d5db;
+            min-width: 200px;
+        }
+
+        #debug {
+            background: #1f2937;
+            color: #10b981;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 12px;
+            overflow-x: auto;
+            display: none;
+        }
+
+        .error {
+            color: #ef4444;
+            background: #fee2e2;
+            padding: 10px;
+            border-radius: 6px;
+            margin-top: 10px;
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Adalore One-Pager Generator</h1>
+
+    <div class="card">
+        <div class="step">
+            <h2>1. Upload Files</h2>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                <div>
+                    <label>CSV File (Prospects)</label>
+                    <input type="file" id="csvFile" accept=".csv">
+                </div>
+                <div>
+                    <label>PowerPoint Template (.pptx)</label>
+                    <input type="file" id="templateFile" accept=".pptx">
+                </div>
+            </div>
+            <div id="uploadError" class="error"></div>
+            <div style="margin-top: 20px; text-align: right;">
+                <button id="analyzeBtn" onclick="analyzeTemplate()">Analyze Template</button>
+            </div>
+        </div>
+
+        <div class="step" id="mappingStep" style="display: none; border-top: 1px solid #e5e7eb; padding-top: 20px;">
+            <h2>2. Map Columns</h2>
+            <p style="color: #6b7280; margin-bottom: 20px;">We found the following placeholders. Select the CSV column
+                for each.</p>
+            <div id="mappingsContainer"></div>
+
+            <div style="margin-top: 30px; text-align: right;">
+                <button id="generateBtn" onclick="generatePDFs()">Generate & Download ZIP</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="debug"></div>
+
+    <script>
+        let csvColumns = [];
+
+        async function analyzeTemplate() {
+            const templateFile = document.getElementById('templateFile').files[0];
+            const csvFile = document.getElementById('csvFile').files[0];
+            const errorDiv = document.getElementById('uploadError');
+            const debugDiv = document.getElementById('debug');
+
+            errorDiv.style.display = 'none';
+            debugDiv.style.display = 'none';
+
+            if (!templateFile || !csvFile) {
+                errorDiv.textContent = "Please upload both CSV and PowerPoint files.";
+                errorDiv.style.display = 'block';
+                return;
+            }
+
+            // Parse CSV headers locally for speed
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const text = e.target.result;
+                const firstLine = text.split('\n')[0];
+                csvColumns = firstLine.split(',').map(c => c.trim());
+
+                // Now analyze Template on server
+                sendAnalyzeRequest(templateFile);
+            };
+            reader.readAsText(csvFile);
+        }
+
+        async function sendAnalyzeRequest(file) {
+            const formData = new FormData();
+            formData.append('template', file);
+
+            try {
+                const res = await fetch('/analyze', { method: 'POST', body: formData });
+                const data = await res.json();
+
+                if (data.error) {
+                    alert("Error: " + data.error);
+                    return;
+                }
+
+                // Show Debug
+                const debugDiv = document.getElementById('debug');
+                debugDiv.style.display = 'block';
+                debugDiv.textContent = data.raw_text_preview;
+
+                renderMappings(data.placeholders);
+
+            } catch (err) {
+                alert("Failed to analyze Template: " + err);
+            }
+        }
+
+        function renderMappings(placeholders) {
+            const container = document.getElementById('mappingsContainer');
+            container.innerHTML = '';
+
+            if (placeholders.length === 0) {
+                container.innerHTML = '<div style="padding: 20px; background: #fffbeb; color: #92400e; border-radius: 6px;">No placeholders found (e.g. {brand}). Check the debug section below.</div>';
+            }
+
+            placeholders.forEach(ph => {
+                const row = document.createElement('div');
+                row.className = 'mapping-row';
+
+                const label = document.createElement('span');
+                label.style.fontFamily = 'monospace';
+                label.style.fontWeight = 'bold';
+                label.textContent = ph;
+
+                const select = document.createElement('select');
+                select.name = 'map_' + ph;
+
+                // Add options
+                csvColumns.forEach(col => {
+                    const option = document.createElement('option');
+                    option.value = col;
+                    option.textContent = col;
+                    // Smart select
+                    if (ph.toLowerCase().includes(col.toLowerCase())) {
+                        option.selected = true;
+                    }
+                    select.appendChild(option);
+                });
+
+                row.appendChild(label);
+                row.appendChild(select);
+                container.appendChild(row);
+            });
+
+            document.getElementById('mappingStep').style.display = 'block';
+        }
+
+        async function generatePDFs() {
+            const btn = document.getElementById('generateBtn');
+            btn.textContent = "Generating...";
+            btn.disabled = true;
+
+            const formData = new FormData();
+            formData.append('csv', document.getElementById('csvFile').files[0]);
+            formData.append('template', document.getElementById('templateFile').files[0]);
+
+            // Add mappings
+            const selects = document.querySelectorAll('#mappingsContainer select');
+            selects.forEach(s => {
+                formData.append(s.name, s.value);
+            });
+
+            try {
+                const res = await fetch('/generate', { method: 'POST', body: formData });
+
+                if (res.status !== 200) {
+                    const err = await res.json();
+                    alert("Error: " + err.error);
+                    btn.textContent = "Generate & Download ZIP";
+                    btn.disabled = false;
+                    return;
+                }
+
+                // Trigger download
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "adalore_onepagers_pptx.zip";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+
+                btn.textContent = "Success! Download Started";
+                setTimeout(() => {
+                    btn.textContent = "Generate & Download ZIP";
+                    btn.disabled = false;
+                }, 3000);
+
+            } catch (err) {
+                alert("Generation failed: " + err);
+                btn.textContent = "Generate & Download ZIP";
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+
+</html>
