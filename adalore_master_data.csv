@@ -1,0 +1,5 @@
+Brand,FirstName,Email,AnnualSales,BoostDollar,Sender
+Acme Corp,Alice,alice@acme.com,$1.5M,$120,000,John Doe
+Beta Inc,Bob,bob@beta.com,$1.1M,$85,000,Jane Smith
+Gamma LLC,Charlie,charlie@gamma.com,$2.5M,$200,000,John Doe
+Delta Co,Diana,diana@delta.com,$600k,$50,000,Jane Smith

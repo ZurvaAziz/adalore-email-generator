@@ -107,184 +107,141 @@
 </head>
 
 <body>
-    <h1>Adalore One-Pager Generator</h1>
+    <div class="header">
+        <h1>📧 Adalore Email Generator</h1>
+        <p>Generate personalized email drafts from your CSV data with A/B testing</p>
+    </div>
 
     <div class="card">
         <div class="step">
-            <h2>1. Upload Files</h2>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-                <div>
-                    <label>CSV File (Prospects)</label>
-                    <input type="file" id="csvFile" accept=".csv">
-                </div>
-                <div>
-                    <label>PowerPoint Template (.pptx)</label>
-                    <input type="file" id="templateFile" accept=".pptx">
-                </div>
+            <h2>1. Upload CSV</h2>
+            <div>
+                <label>CSV File (Prospects)</label>
+                <input type="file" id="csvFile" accept=".csv">
+                <small style="color: #6b7280; display: block; margin-top: 8px;">
+                    Your CSV should contain columns like: Brand, FirstName, AnnualSales, BoostDollar, Sender, etc.
+                </small>
             </div>
             <div id="uploadError" class="error"></div>
-            <div style="margin-top: 20px; text-align: right;">
-                <button id="analyzeBtn" onclick="analyzeTemplate()">Analyze Template</button>
-            </div>
         </div>
 
-        <div class="step" id="mappingStep" style="display: none; border-top: 1px solid #e5e7eb; padding-top: 20px;">
-            <h2>2. Map Columns</h2>
-            <p style="color: #6b7280; margin-bottom: 20px;">We found the following placeholders. Select the CSV column
-                for each.</p>
-            <div id="mappingsContainer"></div>
+        <div class="step" style="border-top: 1px solid #e5e7eb; padding-top: 20px; margin-top: 20px;">
+            <h2>2. Email Templates</h2>
+            <p style="color: #6b7280; margin-bottom: 20px;">
+                Add placeholders like {{Brand}}, {{FirstName}}, {{Sender}} to personalize each email.
+            </p>
+            <div style="margin-bottom: 15px;">
+                <label>Email Subject (Variant A)</label>
+                <input type="text" id="emailSubjectA"
+                    value="We found extra &#123;&#123;BoostDollar&#125;&#125; in net profit for &#123;&#123;Brand&#125;&#125;"
+                    style="width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #d1d5db; margin-bottom: 10px;">
 
-            <div style="margin-top: 30px; text-align: right;">
-                <button id="generateBtn" onclick="generatePDFs()">Generate & Download ZIP</button>
+                <label>Email Subject (Variant B - Optional)</label>
+                <input type="text" id="emailSubjectB"
+                    value="&#123;&#123;Brand&#125;&#125;'s thank-you page: missed profit?"
+                    style="width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #d1d5db;">
+                <small style="color: #6b7280;">If provided, we will split the batch 50/50 between A and
+                    B.</small>
+            </div>
+
+            <div>
+                <label>Email Body</label>
+                <textarea id="emailBody" rows="25"
+                    style="width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #d1d5db; font-family: sans-serif;">Hi &#123;&#123;FirstName&#125;&#125;,
+
+I've been looking at &#123;&#123;Brand&#125;&#125; and we've analyzed your positioning and audience — we think Adalore is a very strong fit.
+
+I'm &#123;&#123;Sender&#125;&#125;, co-founder at Adalore, a post-purchase profit engine for Shopify brands.
+
+I ran some quick numbers for you.
+
+Using &#123;&#123;AnnualSales&#125;&#125; in annual sales and a conservative 8% net margin, our model shows roughly:
++&#123;&#123;BoostDollar&#125;&#125; in extra net profit per year for &#123;&#123;Brand&#125;&#125;
+– about +8% on your current net profit
+
+I've summarized this in a 1-page overview customized for &#123;&#123;Brand&#125;&#125;, attached for you.
+
+How?
+Adalore turns your Shopify thank-you page from "dead real estate" into a post-purchase profit slot: we place 1–3 non-competing partner offers after checkout and pay you a share of any sales they generate, on a pure CPS basis.
+
+For you, that would look like:
+● 1–3 small, on-brand banners on the order status / confirmation page
+
+● Only complementary apparel / beauty / lifestyle brands (you choose what's allowed)
+
+● Optional pre-approval of every banner before it goes live
+
+● Zero cost to join, zero fees – we only earn when you earn
+
+Would you be open to a 20-minute call to walk through the numbers and see if this is worth rolling out for &#123;&#123;Brand&#125;&#125;? Please reply YES to this email and we will share details.
+
+If you're not the right person, who owns post-purchase / monetization or partnerships on your side?
+
+Best,
+&#123;&#123;Sender&#125;&#125;
+Co-founder, Adalore
+adalore.com</textarea>
+                <small style="color: #6b7280;">You can use &#123;&#123;placeholders&#125;&#125; from your CSV columns
+                    here
+                    too!</small>
             </div>
         </div>
+    </div>
+
+    <div style="margin-top: 30px; text-align: right;">
+        <button id="generateBtn" onclick="generateEmails()">Generate Email Drafts</button>
+    </div>
+
+    <div id="logs"
+        style="margin-top: 20px; background: #1f2937; color: #fff; padding: 15px; border-radius: 8px; font-family: monospace; font-size: 12px; max-height: 200px; overflow-y: auto; display: none;">
+    </div>
+    </div>
     </div>
 
     <div id="debug"></div>
 
     <script>
-        let csvColumns = [];
-
-        async function analyzeTemplate() {
-            const templateFile = document.getElementById('templateFile').files[0];
+        async function generateEmails() {
+            const btn = document.getElementById('generateBtn');
             const csvFile = document.getElementById('csvFile').files[0];
-            const errorDiv = document.getElementById('uploadError');
-            const debugDiv = document.getElementById('debug');
 
-            errorDiv.style.display = 'none';
-            debugDiv.style.display = 'none';
-
-            if (!templateFile || !csvFile) {
-                errorDiv.textContent = "Please upload both CSV and PowerPoint files.";
-                errorDiv.style.display = 'block';
+            if (!csvFile) {
+                alert("Please upload a CSV file.");
                 return;
             }
 
-            // Parse CSV headers locally for speed
-            const reader = new FileReader();
-            reader.onload = function (e) {
-                const text = e.target.result;
-                const firstLine = text.split('\n')[0];
-                csvColumns = firstLine.split(',').map(c => c.trim());
-
-                // Now analyze Template on server
-                sendAnalyzeRequest(templateFile);
-            };
-            reader.readAsText(csvFile);
-        }
-
-        async function sendAnalyzeRequest(file) {
-            const formData = new FormData();
-            formData.append('template', file);
-
-            try {
-                const res = await fetch('/analyze', { method: 'POST', body: formData });
-                const data = await res.json();
-
-                if (data.error) {
-                    alert("Error: " + data.error);
-                    return;
-                }
-
-                // Show Debug
-                const debugDiv = document.getElementById('debug');
-                debugDiv.style.display = 'block';
-                debugDiv.textContent = data.raw_text_preview;
-
-                renderMappings(data.placeholders);
-
-            } catch (err) {
-                alert("Failed to analyze Template: " + err);
-            }
-        }
-
-        function renderMappings(placeholders) {
-            const container = document.getElementById('mappingsContainer');
-            container.innerHTML = '';
-
-            if (placeholders.length === 0) {
-                container.innerHTML = '<div style="padding: 20px; background: #fffbeb; color: #92400e; border-radius: 6px;">No placeholders found (e.g. {brand}). Check the debug section below.</div>';
-            }
-
-            placeholders.forEach(ph => {
-                const row = document.createElement('div');
-                row.className = 'mapping-row';
-
-                const label = document.createElement('span');
-                label.style.fontFamily = 'monospace';
-                label.style.fontWeight = 'bold';
-                label.textContent = ph;
-
-                const select = document.createElement('select');
-                select.name = 'map_' + ph;
-
-                // Add options
-                csvColumns.forEach(col => {
-                    const option = document.createElement('option');
-                    option.value = col;
-                    option.textContent = col;
-                    // Smart select
-                    if (ph.toLowerCase().includes(col.toLowerCase())) {
-                        option.selected = true;
-                    }
-                    select.appendChild(option);
-                });
-
-                row.appendChild(label);
-                row.appendChild(select);
-                container.appendChild(row);
-            });
-
-            document.getElementById('mappingStep').style.display = 'block';
-        }
-
-        async function generatePDFs() {
-            const btn = document.getElementById('generateBtn');
             btn.textContent = "Generating...";
             btn.disabled = true;
 
             const formData = new FormData();
-            formData.append('csv', document.getElementById('csvFile').files[0]);
-            formData.append('template', document.getElementById('templateFile').files[0]);
-
-            // Add mappings
-            const selects = document.querySelectorAll('#mappingsContainer select');
-            selects.forEach(s => {
-                formData.append(s.name, s.value);
-            });
+            formData.append('csv', csvFile);
+            formData.append('subject_template_a', document.getElementById('emailSubjectA').value);
+            formData.append('subject_template_b', document.getElementById('emailSubjectB').value);
+            formData.append('body_template', document.getElementById('emailBody').value);
 
             try {
                 const res = await fetch('/generate', { method: 'POST', body: formData });
 
-                if (res.status !== 200) {
-                    const err = await res.json();
-                    alert("Error: " + err.error);
-                    btn.textContent = "Generate & Download ZIP";
-                    btn.disabled = false;
-                    return;
+                if (res.ok) {
+                    const blob = await res.blob();
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = "email_drafts.zip";
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    alert("✅ Email drafts generated! Check your downloads.");
+                } else {
+                    const data = await res.json();
+                    alert("Error: " + (data.error || "Unknown error"));
                 }
-
-                // Trigger download
-                const blob = await res.blob();
-                const url = window.URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = "adalore_onepagers_pptx.zip";
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-
-                btn.textContent = "Success! Download Started";
-                setTimeout(() => {
-                    btn.textContent = "Generate & Download ZIP";
-                    btn.disabled = false;
-                }, 3000);
-
             } catch (err) {
-                alert("Generation failed: " + err);
-                btn.textContent = "Generate & Download ZIP";
-                btn.disabled = false;
+                alert("Network Error: " + err);
             }
+
+            btn.textContent = "Generate Email Drafts";
+            btn.disabled = false;
         }
     </script>
 </body>

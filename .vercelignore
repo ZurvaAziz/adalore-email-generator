@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.csv
+*.pptx
+*.pdf
+*.html
+pptx2pdf_silent.scpt

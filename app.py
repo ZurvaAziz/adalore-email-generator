@@ -5,6 +5,8 @@ import io
 import zipfile
 import re
 import os
+import subprocess
+import tempfile
 
 app = Flask(__name__)
 
@@ -24,7 +26,7 @@ def get_pptx_text_matches(prs):
             for paragraph in shape.text_frame.paragraphs:
                 # We join the text of the paragraph to find matches
                 # Note: This is simple regex. If a placeholder is split across runs, this might fail.
-                # But usually {placeholder} is typed in one go.
+                # But usually {placeholder} istyped in one go.
                 text = paragraph.text
                 matches = re.findall(r"\{[^{}]+\}", text)
                 for m in matches:
@@ -99,81 +101,137 @@ def analyze():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+
+
 @app.route('/generate', methods=['POST'])
 def generate():
     try:
-        if 'csv' not in request.files or 'template' not in request.files:
-            return jsonify({'error': 'Missing files'}), 400
+        # 1. Get Files & Form Data
+        if 'csv' not in request.files:
+            return jsonify({'error': 'Missing CSV file'}), 400
             
         csv_file = request.files['csv']
-        template_file = request.files['template']
         
-        # Read Data
+        # Email Draft Fields
+        subject_template_a = request.form.get('subject_template_a', '')
+        subject_template_b = request.form.get('subject_template_b', '')
+        body_template = request.form.get('body_template', '')
+        
+        if not subject_template_a.strip() and not body_template.strip():
+            return jsonify({'error': 'Please provide at least Subject A or Email Body'}), 400
+        
+        print(f"DEBUG: SubjA='{subject_template_a[:50]}...', SubjB='{subject_template_b[:50]}...', BodyLen={len(body_template)}")
+        
+        # 2. Parse Data
         df = pd.read_csv(csv_file)
         df = df.fillna("")
         
-        # Read Template into memory buffer to copy from
-        template_bytes = io.BytesIO(template_file.read())
+        # Debug: Show CSV columns
+        print(f"DEBUG: CSV Columns found: {list(df.columns)}")
         
-        # Get mappings
-        mappings = {}
-        for key, value in request.form.items():
-            if key.startswith("map_"):
-                ph = key.replace("map_", "")
-                mappings[ph] = value
-
-        # Generate ZIP
+        # Generate ZIP with email drafts only
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w") as zf:
             for index, row in df.iterrows():
-                # Reload template from bytes
-                template_bytes.seek(0)
-                prs = Presentation(template_bytes)
-                
-                # Build replacement dict for this row
-                row_replacements = {}
-                for ph, col_name in mappings.items():
-                    if col_name in row:
-                        row_replacements[ph] = str(row[col_name])
-                
-                # Perform Replacement
-                for slide in prs.slides:
-                    for shape in slide.shapes:
-                        if not shape.has_text_frame:
-                            continue
-                        for paragraph in shape.text_frame.paragraphs:
-                            replace_text_in_paragraph(paragraph, row_replacements)
-                
-                # Filename
+                # Filename from Brand/Name column + row index for uniqueness
                 name_col = None
                 for c in df.columns:
                     if any(x in c.lower() for x in ['brand', 'company', 'name']):
                         name_col = c
                         break
                 
+                # Create unique filename using brand name + row number
                 if name_col:
-                    safe_name = "".join([c for c in str(row[name_col]) if c.isalnum() or c in (' ', '-', '_')]).strip()
-                    filename = f"{safe_name}_adalore_onepager.pptx"
+                    brand_part = "".join([c for c in str(row[name_col]) if c.isalnum() or c in (' ', '-', '_')]).strip()
+                    safe_name = f"{brand_part}_{index+1}"  # Add 1-indexed row number
                 else:
-                    filename = f"document_{index}_adalore_onepager.pptx"
+                    safe_name = f"prospect_{index+1}"
                 
-                # Save to stream
-                out_ppt = io.BytesIO()
-                prs.save(out_ppt)
-                zf.writestr(filename, out_ppt.getvalue())
+                # A/B Logic for Subject
+                curr_subject = ""
+                variant = "A"
+                if subject_template_b.strip() and (index % 2 != 0):
+                    curr_subject = subject_template_b
+                    variant = "B"
+                else:
+                    curr_subject = subject_template_a
                 
+                curr_body = body_template
+                
+                # Replace placeholders with CSV data (using {{ }} format)
+                replacements_made = []
+                for col in df.columns:
+                    col_clean = col.strip()  # Remove any whitespace
+                    val = str(row[col])
+                    placeholder = "{{" + col_clean + "}}"
+                    if placeholder in curr_subject or placeholder in curr_body:
+                        curr_subject = curr_subject.replace(placeholder, val)
+                        curr_body = curr_body.replace(placeholder, val)
+                        replacements_made.append(f"{col_clean}→{val}")
+                
+                print(f"Row {index} ({safe_name}): Replaced {len(replacements_made)} placeholders")
+                
+                # Create HTML email draft with proper formatting
+                html_body = curr_body.replace("\n", "<br>\n")
+                
+                html_content = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        body {{
+            font-family: Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }}
+        .subject {{
+            background: #f0f9ff;
+            padding: 10px;
+            border-left: 4px solid #2563eb;
+            margin-bottom: 20px;
+        }}
+        .variant {{
+            display: inline-block;
+            background: #dbeafe;
+            color: #1e40af;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }}
+    </style>
+</head>
+<body>
+    <div class="variant">Variant: {variant}</div>
+    <div class="subject"><strong>Subject:</strong> {curr_subject}</div>
+    <div class="body">{html_body}</div>
+</body>
+</html>"""
+                
+                zf.writestr(f"{safe_name}_email_draft.html", html_content)
+                
+                print(f"Generated draft for: {safe_name} (Variant {variant})")
+
         zip_buffer.seek(0)
         return send_file(
             zip_buffer,
             mimetype='application/zip',
             as_attachment=True,
-            download_name='adalore_onepagers_pptx.zip'
+            download_name='email_drafts.zip'
         )
 
     except Exception as e:
         import traceback
         traceback.print_exc()
         return jsonify({'error': str(e)}), 500
+
+
+# For Vercel serverless deployment
+app_handler = app
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
